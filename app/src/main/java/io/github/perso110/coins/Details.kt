@@ -40,7 +40,8 @@ fun Sides(front: String, back: String, mainIsBack: Boolean, onMain: (Boolean) ->
 }
 
 @Composable
-fun Details(coin: Coin, onChange: (Coin) -> Unit, onBin: (Coin) -> Unit, onPurge: (Coin) -> Unit, onBack: () -> Unit) {
+fun Details(coin: Coin, onChange: (Coin) -> Unit, onBin: (Coin) -> Unit, onPurge: (Coin) -> Unit, onBack: () -> Unit,
+            onEditing: (Boolean) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var editing by rememberSaveable { mutableStateOf(false) }
@@ -48,6 +49,9 @@ fun Details(coin: Coin, onChange: (Coin) -> Unit, onBin: (Coin) -> Unit, onPurge
     var help by remember { mutableStateOf<Field?>(null) }
     var confirm by remember { mutableStateOf(false) }
     var slot by rememberSaveable { mutableStateOf("extra1") }
+    var menu by remember { mutableStateOf(false) }
+    var viewing by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(editing) { onEditing(editing) }
     val view = if (editing) draft else coin
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -62,6 +66,7 @@ fun Details(coin: Coin, onChange: (Coin) -> Unit, onBin: (Coin) -> Unit, onPurge
     }
     BackHandler { if (editing) editing = false else onBack() }
 
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
@@ -73,11 +78,24 @@ fun Details(coin: Coin, onChange: (Coin) -> Unit, onBin: (Coin) -> Unit, onPurge
                 draft = changed
                 onChange(coin.copy(favorite = changed.favorite))
             }) { Text(if (view.favorite) "★ Favourite" else "☆ Favourite") }
-            Button(onClick = {
-                if (editing) onChange(draft) else draft = coin
-                editing = !editing
-            }) { Text(if (editing) "Save" else "Edit") }
+            Box {
+                TextButton(onClick = { menu = true }) { Text("⋮", style = MaterialTheme.typography.headlineMedium) }
+                DropdownMenu(menu, onDismissRequest = { menu = false }) {
+                    if (coin.deletedAt == 0L) DropdownMenuItem({ Text("Delete") }, { menu = false; onBin(coin) })
+                    else {
+                        DropdownMenuItem({ Text("Restore") },
+                            { menu = false; onChange(coin.copy(deletedAt = 0)); onBack() })
+                        DropdownMenuItem({ Text("Delete forever") }, { menu = false; confirm = true })
+                    }
+                }
+            }
         }
+        val photos = listOf("Front" to view.frontCrop, "Back" to view.backCrop,
+            "Extra 1" to view.get("extra1"), "Extra 2" to view.get("extra2"),
+            "Original front" to view.frontOriginal, "Original back" to view.backOriginal)
+            .filter { it.second.isNotEmpty() }
+        OutlinedButton(onClick = { viewing = 0 }) { Text("Full screen and zoom") }
+        viewing?.let { Viewer(photos, it) { viewing = null } }
         Sides(view.frontCrop, view.backCrop, view.mainIsBack) { back ->
             draft = draft.copy(mainIsBack = back)
             onChange(coin.copy(mainIsBack = back))
@@ -107,14 +125,14 @@ fun Details(coin: Coin, onChange: (Coin) -> Unit, onBin: (Coin) -> Unit, onPurge
                 info()
             }
         }
-        if (coin.deletedAt == 0L) TextButton(onClick = { onBin(coin) }) {
-            Text("Move to recycle bin", color = MaterialTheme.colorScheme.error)
-        } else {
-            Button(onClick = { onChange(coin.copy(deletedAt = 0)); onBack() }) { Text("Restore") }
-            TextButton(onClick = { confirm = true }) {
-                Text("Delete forever", color = MaterialTheme.colorScheme.error)
-            }
-        }
+        Spacer(Modifier.height(88.dp))
+    }
+    FloatingActionButton(onClick = {
+        if (editing) onChange(draft) else draft = coin
+        editing = !editing
+    }, modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp)) {
+        Text(if (editing) "✓" else "✎", style = MaterialTheme.typography.headlineMedium)
+    }
     }
     help?.let { field ->
         AlertDialog(onDismissRequest = { help = null }, title = { Text(field.label) },

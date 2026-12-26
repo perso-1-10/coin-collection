@@ -42,7 +42,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 @Composable
-fun AddCoin(source: String, onSave: (Coin) -> Unit, onClose: () -> Unit) {
+fun AddCoin(source: String, onSave: (Coin, Boolean) -> Unit, onClose: () -> Unit) {
     val context = LocalContext.current
     // The draft lives in preferences, so it survives the app being closed.
     val draft = remember { context.getSharedPreferences("draft", Context.MODE_PRIVATE) }
@@ -111,8 +111,17 @@ fun AddCoin(source: String, onSave: (Coin) -> Unit, onClose: () -> Unit) {
                             val coin = Coin(frontOriginal = frontOriginal!!, frontCrop = front,
                                 backOriginal = backOriginal!!, backCrop = back, mainIsBack = mainIsBack)
                             clear(false)
-                            onSave(coin)
+                            onSave(coin, false)
                         }) { Text("Save coin") }
+                        OutlinedButton(enabled = !saving, modifier = Modifier.fillMaxWidth(), onClick = {
+                            val coin = Coin(frontOriginal = frontOriginal!!, frontCrop = front,
+                                backOriginal = backOriginal!!, backCrop = back, mainIsBack = mainIsBack)
+                            clear(false)
+                            onSave(coin, true)
+                            // Reset for the next coin in a batch.
+                            frontOriginal = null; frontCrop = null; backOriginal = null; backCrop = null
+                            mainIsBack = false
+                        }) { Text("Save and add next coin") }
                     }
                 }
             }

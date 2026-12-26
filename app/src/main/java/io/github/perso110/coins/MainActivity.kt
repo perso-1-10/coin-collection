@@ -12,6 +12,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import android.content.Context
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.sp
 import java.io.File
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
@@ -22,9 +31,14 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme(if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
+            val prefs = remember { getSharedPreferences("settings", Context.MODE_PRIVATE) }
+            var theme by remember { mutableStateOf(prefs.getString("theme", "system")!!) }
+            val dark = if (theme == "system") isSystemInDarkTheme() else theme == "dark"
+            MaterialTheme(if (dark) darkColorScheme() else lightColorScheme()) {
                 Surface(Modifier.fillMaxSize()) {
-                    Box(Modifier.safeDrawingPadding()) { App() }
+                    Box(Modifier.safeDrawingPadding()) {
+                        App(theme) { theme = it; prefs.edit().putString("theme", it).apply() }
+                    }
                 }
             }
         }
@@ -32,41 +46,94 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun App() {
+private fun App(theme: String, onTheme: (String) -> Unit) {
     val context = LocalContext.current
     val dao = remember { Db.get(context).coins() }
     val coins by remember { dao.all() }.collectAsState(emptyList())
     val scope = rememberCoroutineScope()
-    var screen by rememberSaveable { mutableStateOf("home") }
+    var tab by rememberSaveable { mutableStateOf("home") }
+    var screen by rememberSaveable { mutableStateOf("tabs") }
     var source by rememberSaveable { mutableStateOf("camera") }
+    var ids by rememberSaveable { mutableStateOf(ArrayList<String>()) }
+    var choose by remember { mutableStateOf(false) }
     val grid = rememberLazyGridState()
+    // Keeps search, filters and scroll position while another screen is open.
+    val saved = rememberSaveableStateHolder()
+    val prefs = remember { context.getSharedPreferences("settings", Context.MODE_PRIVATE) }
+
+    fun add(chosen: String?) {
+        if (chosen != null) prefs.edit().putString("source", chosen).apply()
+        source = chosen ?: prefs.getString("source", "camera")!!
+        choose = false
+        screen = "add"
+    }
+    fun open(id: String, list: List<String>) { ids = ArrayList(list); screen = id }
 
     AnimatedContent(screen, label = "screen") { current ->
         when (current) {
-            "add" -> AddCoin(source, onSave = { scope.launch { dao.save(it) }; screen = "home" },
-                onClose = { screen = "home" })
-            "home" -> Home(coins, dao, grid, add = { chosen ->
-                source = chosen ?: context.getSharedPreferences("settings", Context.MODE_PRIVATE)
-                    .getString("source", "camera")!!
-                screen = "add"
-            }, open = { screen = it })
-            else -> {
-                val coin = coins.find { it.id == current }
-                if (coin != null) Details(coin,
-                    onChange = { scope.launch { dao.save(it) } },
-                    onBin = {
-                        screen = "home"
-                        scope.launch { dao.save(it.copy(deletedAt = System.currentTimeMillis())) }
-                    },
-                    onPurge = {
-                        screen = "home"
-                        scope.launch {
-                            dao.delete(it)
-                            it.imagePaths().forEach { path -> File(path).delete() }
+            "tabs" -> Scaffold(contentWindowInsets = WindowInsets(0), bottomBar = {
+                NavigationBar(windowInsets = WindowInsets(0)) {
+                    @Composable
+                    fun RowScope.item(key: String, icon: String, label: String) =
+                        NavigationBarItem(tab == key, { tab = key }, { Text(icon, fontSize = 22.sp) },
+                            label = { Text(label) })
+                    item("home", "⌂", "Home")
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        AddButton(onTap = { add(null) }, onHold = { choose = true })
+                        Text("Add", style = MaterialTheme.typography.labelMedium)
+                    }
+                    item("collection", "▦", "Collection")
+                    item("settings", "⚙", "Settings")
+                }
+            }) { padding ->
+                Box(Modifier.padding(padding)) {
+                    saved.SaveableStateProvider(tab) {
+                        when (tab) {
+                            "collection" -> Collection(coins, grid,
+                                save = { list -> scope.launch { list.forEach { dao.save(it) } } },
+                                open = ::open,
+                                compare = { ids = ArrayList(it); screen = "compare" })
+                            "settings" -> Settings(coins, dao, theme, onTheme, ::open)
+                            else -> Dashboard(coins, add = { add(null) }, collection = { tab = "collection" },
+                                open = ::open)
                         }
-                    },
-                    onBack = { screen = "home" })
+                    }
+                }
+            }
+            "add" -> AddCoin(source, onSave = { coin, another ->
+                scope.launch { dao.save(coin) }
+                if (!another) screen = "tabs"
+            }, onClose = { screen = "tabs" })
+            "compare" -> Compare(coins.filter { it.id in ids }) { screen = "tabs" }
+            else -> {
+                // Swipe between coins in the order of the list they were opened from.
+                val list = ids.mapNotNull { id -> coins.find { it.id == id } }
+                if (list.isNotEmpty()) {
+                    val pager = rememberPagerState(list.indexOfFirst { it.id == current }.coerceAtLeast(0)) { list.size }
+                    var editing by remember { mutableStateOf(false) }
+                    HorizontalPager(pager, userScrollEnabled = !editing, key = { list[it].id }) { page ->
+                        Details(list[page],
+                            onChange = { scope.launch { dao.save(it) } },
+                            onBin = {
+                                screen = "tabs"
+                                scope.launch { dao.save(it.copy(deletedAt = System.currentTimeMillis())) }
+                            },
+                            onPurge = {
+                                screen = "tabs"
+                                scope.launch {
+                                    dao.delete(it)
+                                    it.imagePaths().forEach { path -> File(path).delete() }
+                                }
+                            },
+                            onBack = { screen = "tabs" },
+                            onEditing = { if (page == pager.currentPage) editing = it })
+                    }
+                }
             }
         }
     }
+    if (choose) AlertDialog(onDismissRequest = { choose = false }, title = { Text("Add coin") },
+        text = { Text("Your choice is remembered for a normal tap.") },
+        confirmButton = { TextButton(onClick = { add("camera") }) { Text("Camera") } },
+        dismissButton = { TextButton(onClick = { add("import") }) { Text("Import") } })
 }
