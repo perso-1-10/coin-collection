@@ -1,13 +1,23 @@
 package io.github.perso110.coins
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
+import androidx.camera.view.CameraController
+import androidx.camera.view.LifecycleCameraController
+import androidx.camera.view.PreviewView
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
 import android.graphics.Bitmap
 import android.graphics.Paint
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
@@ -26,14 +36,13 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
 @Composable
-fun AddCoin(onSave: (Coin) -> Unit, onClose: () -> Unit) {
+fun AddCoin(source: String, onSave: (Coin) -> Unit, onClose: () -> Unit) {
     val context = LocalContext.current
     // The draft lives in preferences, so it survives the app being closed.
     val draft = remember { context.getSharedPreferences("draft", Context.MODE_PRIVATE) }
@@ -59,16 +68,20 @@ fun AddCoin(onSave: (Coin) -> Unit, onClose: () -> Unit) {
         else -> null
     }
 
-    Column(Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()),
+    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.weight(1f).fillMaxWidth().padding(16.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
             TextButton(onClick = onClose) { Text("Close (keep draft)") }
             TextButton(onClick = { clear(true); onClose() }) { Text("Discard") }
         }
-        AnimatedContent(side, label = "step") { current ->
+        if (side != null) Text(if (side == "front") "Photograph the front" else "Photograph the back",
+            style = MaterialTheme.typography.headlineSmall)
+        key(side) {
+            val current = side
             if (current != null) {
                 key(current) {
-                    Capture(current) { original, crop ->
+                    Capture(current, source) { original, crop ->
                         if (current == "front") {
                             listOfNotNull(frontOriginal, frontCrop).forEach { File(it).delete() }
                             frontOriginal = original; frontCrop = crop
@@ -105,46 +118,95 @@ fun AddCoin(onSave: (Coin) -> Unit, onClose: () -> Unit) {
             }
         }
     }
+    if (side != null) Segmented("Front", "Back", side == "back") { back -> retake = if (back) "back" else "front" }
+    }
 }
 
 @Composable
-private fun Capture(side: String, onDone: (String, String) -> Unit) {
+private fun Capture(side: String, source: String, onDone: (String, String) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var photo by rememberSaveable { mutableStateOf<String?>(null) }
-    var pending by rememberSaveable { mutableStateOf<String?>(null) }
-    var error by rememberSaveable { mutableStateOf<String?>(null) }
-
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
-        val path = pending
-        if (ok && path != null) photo = path else path?.let { File(it).delete() }
-        pending = null
-    }
+    var error by remember { mutableStateOf<String?>(null) }
+    var opened by rememberSaveable { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) scope.launch {
             val file = withContext(Dispatchers.IO) { runCatching { importPhoto(context, uri) }.getOrNull() }
             if (file != null) photo = file.absolutePath else error = "Could not import that photo."
         }
     }
+    fun pick() = picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    LaunchedEffect(Unit) { if (source == "import" && !opened) { opened = true; pick() } }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(if (side == "front") "1. Front" else "2. Back", style = MaterialTheme.typography.headlineSmall)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = {
-                error = null
-                val file = imageFile(context, "jpg")
-                pending = file.absolutePath
-                val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
-                runCatching { camera.launch(uri) }.onFailure { error = "No camera app found." }
-            }) { Text("Camera") }
-            OutlinedButton(onClick = {
-                error = null
-                picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-            }) { Text("Import") }
+        val path = photo
+        if (path != null) {
+            key(path) { Cropper(path) { crop -> onDone(path, crop) } }
+            TextButton(onClick = { File(path).delete(); photo = null }) { Text("Retake") }
+        } else if (source == "import") {
+            Button(onClick = { pick() }) { Text("Choose $side photo") }
+        } else {
+            Camera { photo = it }
         }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        photo?.let { path -> key(path) { Cropper(path) { crop -> onDone(path, crop) } } }
     }
+}
+
+@Composable
+private fun Camera(onPhoto: (String) -> Unit) {
+    val context = LocalContext.current
+    val owner = LocalLifecycleOwner.current
+    var allowed by remember {
+        mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+            PackageManager.PERMISSION_GRANTED)
+    }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it }
+    LaunchedEffect(Unit) { if (!allowed) ask.launch(Manifest.permission.CAMERA) }
+    if (!allowed) {
+        Text("Camera access is needed to photograph coins. You can also allow it in phone Settings.")
+        Button(onClick = { ask.launch(Manifest.permission.CAMERA) }) { Text("Allow camera") }
+        return
+    }
+    val controller = remember {
+        LifecycleCameraController(context).apply { setEnabledUseCases(CameraController.IMAGE_CAPTURE) }
+    }
+    DisposableEffect(owner) {
+        controller.bindToLifecycle(owner)
+        onDispose { controller.unbind() }
+    }
+    var busy by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    Box(Modifier.fillMaxWidth().aspectRatio(3f / 4f).clipToBounds()) {
+        AndroidView(factory = {
+            PreviewView(it).apply {
+                implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+                this.controller = controller
+            }
+        }, modifier = Modifier.fillMaxSize())
+        Canvas(Modifier.fillMaxSize()) {
+            drawCircle(Color.White, radius = size.width * CIRCLE / 2, style = Stroke(3.dp.toPx()))
+        }
+    }
+    if (failed) Text("Could not take the photo. Try again.", color = MaterialTheme.colorScheme.error)
+    FilledIconButton(enabled = !busy, modifier = Modifier.size(72.dp), onClick = {
+        busy = true
+        failed = false
+        val file = imageFile(context, "jpg")
+        runCatching {
+            controller.takePicture(ImageCapture.OutputFileOptions.Builder(file).build(),
+                ContextCompat.getMainExecutor(context), object : ImageCapture.OnImageSavedCallback {
+                    override fun onImageSaved(results: ImageCapture.OutputFileResults) {
+                        busy = false
+                        onPhoto(file.absolutePath)
+                    }
+                    override fun onError(exception: ImageCaptureException) {
+                        busy = false
+                        failed = true
+                        file.delete()
+                    }
+                })
+        }.onFailure { busy = false; failed = true }
+    }) { Text("●", fontSize = 32.sp) }
 }
 
 @Composable

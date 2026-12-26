@@ -8,10 +8,11 @@ Actions → Build APK → latest successful run → Artifacts.
 Test builds use a temporary signing key: installing a newer one may require uninstalling
 the old one, which **deletes its data**. Don't enter your real collection yet.
 
-## Stage 1 (current)
-Front/back capture or import, circular crop, main photo, draft recovery, gallery,
-search, basic details, favorites, delete.
+## Current (0.2.0)
+In-app camera, import, hold `+` for 0.8 s to choose, circular crop, main photo, all detail
+fields with help and `-` dimming, two extra photos, search, sort, gallery/list, favourites,
+recycle bin, backup export/import.
 
 ## Not built yet
-Signed release, remaining fields, list view, sorting/filters, batch capture, auto detection,
-background removal, compare, backup/export, PDF, recycle bin, dashboard, tests.
+Signed release, batch capture, auto detection, background removal, compare, full filters,
+bulk editing, albums/tags, PDF/CSV/JSON export, zoom viewer, dashboard, tests.

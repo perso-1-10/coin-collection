@@ -1,0 +1,130 @@
+package io.github.perso110.coins
+
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+@Composable
+fun Sides(front: String, back: String, mainIsBack: Boolean, onMain: (Boolean) -> Unit) {
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            listOf(false to front, true to back).forEach { (isBack, path) ->
+                val label = if (isBack) "Back" else "Front"
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    AsyncImage(File(path), label, Modifier.fillMaxWidth().aspectRatio(1f))
+                    Text(label)
+                    if (isBack == mainIsBack) Badge(containerColor = MaterialTheme.colorScheme.primary) { Text("Main") }
+                }
+            }
+        }
+        Text("Main photo", Modifier.padding(8.dp))
+        Segmented("Front", "Back", mainIsBack, onMain)
+    }
+}
+
+@Composable
+fun Details(coin: Coin, onChange: (Coin) -> Unit, onBin: (Coin) -> Unit, onPurge: (Coin) -> Unit, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var editing by rememberSaveable { mutableStateOf(false) }
+    var draft by remember(coin.id) { mutableStateOf(coin) }
+    var help by remember { mutableStateOf<Field?>(null) }
+    var confirm by remember { mutableStateOf(false) }
+    var slot by rememberSaveable { mutableStateOf("extra1") }
+    val view = if (editing) draft else coin
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) scope.launch {
+            val file = withContext(Dispatchers.IO) { runCatching { importPhoto(context, uri) }.getOrNull() }
+            // Extra photos are saved at once, so an imported file is never orphaned.
+            if (file != null) {
+                draft = draft.set(slot, file.absolutePath)
+                onChange(coin.set(slot, file.absolutePath))
+            }
+        }
+    }
+    BackHandler { if (editing) editing = false else onBack() }
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+            TextButton(onClick = { if (editing) editing = false else onBack() }) {
+                Text(if (editing) "Cancel" else "‹ Back")
+            }
+            TextButton(onClick = {
+                val changed = view.copy(favorite = !view.favorite)
+                draft = changed
+                onChange(coin.copy(favorite = changed.favorite))
+            }) { Text(if (view.favorite) "★ Favourite" else "☆ Favourite") }
+            Button(onClick = {
+                if (editing) onChange(draft) else draft = coin
+                editing = !editing
+            }) { Text(if (editing) "Save" else "Edit") }
+        }
+        Sides(view.frontCrop, view.backCrop, view.mainIsBack) { back ->
+            draft = draft.copy(mainIsBack = back)
+            onChange(coin.copy(mainIsBack = back))
+        }
+        listOf("extra1", "extra2").forEachIndexed { index, key ->
+            val path = view.get(key)
+            if (path.isNotEmpty()) AsyncImage(File(path), "Extra photo ${index + 1}",
+                Modifier.fillMaxWidth().height(200.dp))
+            if (editing) OutlinedButton(onClick = {
+                slot = key
+                picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            }) { Text("Choose extra photo ${index + 1}") }
+        }
+        FIELDS.forEach { field ->
+            val value = view.get(field.key)
+            val dim = Modifier.alpha(if (isSkipped(value)) 0.35f else 1f)
+            val info: @Composable () -> Unit = { TextButton(onClick = { help = field }) { Text("ⓘ") } }
+            if (editing) OutlinedTextField(value, { draft = draft.set(field.key, it) },
+                label = { Text(field.label) }, placeholder = { Text(field.hint) }, trailingIcon = info,
+                modifier = Modifier.fillMaxWidth().then(dim))
+            else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).then(dim)) {
+                    Text(field.label, style = MaterialTheme.typography.labelMedium)
+                    if (value.isBlank()) Text(field.hint, color = MaterialTheme.colorScheme.outline)
+                    else Text(value)
+                }
+                info()
+            }
+        }
+        if (coin.deletedAt == 0L) TextButton(onClick = { onBin(coin) }) {
+            Text("Move to recycle bin", color = MaterialTheme.colorScheme.error)
+        } else {
+            Button(onClick = { onChange(coin.copy(deletedAt = 0)); onBack() }) { Text("Restore") }
+            TextButton(onClick = { confirm = true }) {
+                Text("Delete forever", color = MaterialTheme.colorScheme.error)
+            }
+        }
+    }
+    help?.let { field ->
+        AlertDialog(onDismissRequest = { help = null }, title = { Text(field.label) },
+            text = { Text(field.help + "\n\nType only - if it does not apply. The field will be dimmed.") },
+            confirmButton = { TextButton(onClick = { help = null }) { Text("OK") } })
+    }
+    if (confirm) AlertDialog(
+        onDismissRequest = { confirm = false },
+        title = { Text("Delete forever?") },
+        text = { Text("The coin and its photos cannot be recovered.") },
+        confirmButton = { TextButton(onClick = { confirm = false; onPurge(coin) }) { Text("Delete") } },
+        dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } })
+}
