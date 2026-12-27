@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.pm.PackageManager
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.view.CameraController
 import androidx.camera.view.LifecycleCameraController
 import androidx.camera.view.PreviewView
@@ -177,7 +179,12 @@ private fun Camera(onPhoto: (String) -> Unit) {
         return
     }
     val controller = remember {
-        LifecycleCameraController(context).apply { setEnabledUseCases(CameraController.IMAGE_CAPTURE) }
+        LifecycleCameraController(context).apply {
+            setEnabledUseCases(CameraController.IMAGE_CAPTURE)
+            imageCaptureMode = ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY
+            imageCaptureResolutionSelector = ResolutionSelector.Builder()
+                .setResolutionStrategy(ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY).build()
+        }
     }
     DisposableEffect(owner) {
         controller.bindToLifecycle(owner)
@@ -230,7 +237,7 @@ private fun Cropper(path: String, onNext: (String) -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     LaunchedEffect(path) {
-        bitmap = withContext(Dispatchers.IO) { runCatching { loadBitmap(path) }.getOrNull() }
+        bitmap = withContext(Dispatchers.IO) { runCatching { loadBitmap(path, 4096) }.getOrNull() }
         failed = bitmap == null
     }
 

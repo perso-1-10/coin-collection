@@ -48,7 +48,8 @@ fun cropMatrix(bitmap: Bitmap, view: Float, zoom: Float, angle: Float, panX: Flo
     }
 
 fun renderCrop(context: Context, bitmap: Bitmap, zoom: Float, angle: Float, panX: Float, panY: Float): File {
-    val size = 1200
+    // Keep the detail that is really inside the circle, within a memory-safe limit.
+    val size = (minOf(bitmap.width, bitmap.height) * CIRCLE / zoom).toInt().coerceIn(1200, 2400)
     val view = size / CIRCLE
     val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(out)

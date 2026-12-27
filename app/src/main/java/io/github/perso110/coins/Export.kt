@@ -6,9 +6,13 @@ import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import android.text.StaticLayout
 import android.text.TextPaint
+import android.text.TextUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -50,6 +54,7 @@ private class Pages(val doc: PdfDocument, val width: Int, val height: Int) {
         page = doc.startPage(PdfDocument.PageInfo.Builder(width, height, ++number).create())
         y = 40f
     }
+    fun canvas(): Canvas = page!!.canvas
     fun finish() { page?.let { doc.finishPage(it) }; page = null }
 
     fun text(value: String, size: Float = 11f, bold: Boolean = false) {
@@ -84,29 +89,62 @@ private class Pages(val doc: PdfDocument, val width: Int, val height: Int) {
     }
 }
 
-fun exportPdf(context: Context, uri: Uri, coins: List<Coin>, letter: Boolean) {
+/** Twelve main photos per page, labelled with a number or the name. */
+private fun Pages.grid(coins: List<Coin>, numbered: Boolean) {
+    val cellWidth = (width - 80) / 3f
+    val cellHeight = (height - 80) / 4f
+    val photo = minOf(cellWidth - 16, cellHeight - 40)
+    val label = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 11f; textAlign = Paint.Align.CENTER }
+    coins.chunked(12).forEachIndexed { pageIndex, group ->
+        next()
+        group.forEachIndexed { i, coin ->
+            val centre = 40 + (i % 3) * cellWidth + cellWidth / 2
+            val top = 40 + (i / 3) * cellHeight
+            loadBitmap(if (coin.mainIsBack) coin.backCrop else coin.frontCrop, 700)?.let {
+                val target = RectF(centre - photo / 2, top, centre + photo / 2, top + photo)
+                canvas().drawBitmap(it, null, target, Paint(Paint.FILTER_BITMAP_FLAG))
+            }
+            val text = if (numbered) "${pageIndex * 12 + i + 1}"
+                else coin.text("name").ifBlank { "Unnamed coin" }
+            val fitted = TextUtils.ellipsize(text, label, cellWidth - 8, TextUtils.TruncateAt.END)
+            canvas().drawText(fitted.toString(), centre, top + photo + 16, label)
+        }
+    }
+}
+
+fun exportPdf(context: Context, uri: Uri, coins: List<Coin>, letter: Boolean,
+              details: Boolean, numbered: Boolean) {
     val doc = PdfDocument()
     try {
         val pages = Pages(doc, if (letter) 612 else 595, if (letter) 792 else 842)
-        pages.next()
-        pages.y = 200f
-        pages.text("Coin Collection", 30f, true)
-        pages.text("${coins.size} coins", 14f)
-        pages.text("${coins.map { it.text("country").lowercase() }.filter { it.isNotBlank() }.distinct().size} countries", 14f)
-        totals(coins.map { it.text("value") to (it.text("quantity").toIntOrNull() ?: 1) })
-            .forEach { (currency, sum) -> pages.text("Estimated value: %.2f %s".format(sum, currency), 14f) }
-        pages.next()
-        pages.text("Index", 18f, true)
-        coins.forEachIndexed { i, c -> pages.text("${i + 1}. ${c.text("name").ifBlank { "Unnamed coin" }}") }
-        coins.forEachIndexed { i, c ->
+        if (details) {
             pages.next()
-            pages.text("${i + 1}. ${c.text("name").ifBlank { "Unnamed coin" }}", 18f, true)
-            val photos = mutableListOf(
-                (if (c.mainIsBack) "Front" else "Front (Main)") to c.frontCrop,
-                (if (c.mainIsBack) "Back (Main)" else "Back") to c.backCrop)
-            listOf("extra1", "extra2").forEach { if (c.get(it).isNotEmpty()) photos.add("Extra" to c.get(it)) }
-            pages.photos(photos)
-            FIELDS.filter { c.text(it.key).isNotBlank() }.forEach { pages.text("${it.label}: ${c.text(it.key)}") }
+            pages.y = 200f
+            pages.text("Coin Collection", 30f, true)
+            pages.text("${coins.size} coins", 14f)
+            pages.text("${coins.map { it.text("country").lowercase() }.filter { it.isNotBlank() }.distinct().size} countries", 14f)
+            totals(coins.map { it.text("value") to (it.text("quantity").toIntOrNull() ?: 1) })
+                .forEach { (currency, sum) -> pages.text("Estimated value: %.2f %s".format(sum, currency), 14f) }
+            pages.next()
+            pages.text("Index", 18f, true)
+            coins.forEachIndexed { i, c -> pages.text("${i + 1}. ${c.text("name").ifBlank { "Unnamed coin" }}") }
+            coins.forEachIndexed { i, c ->
+                pages.next()
+                pages.text("${i + 1}. ${c.text("name").ifBlank { "Unnamed coin" }}", 18f, true)
+                val photos = mutableListOf(
+                    (if (c.mainIsBack) "Front" else "Front (Main)") to c.frontCrop,
+                    (if (c.mainIsBack) "Back (Main)" else "Back") to c.backCrop)
+                listOf("extra1", "extra2").forEach { if (c.get(it).isNotEmpty()) photos.add("Extra" to c.get(it)) }
+                pages.photos(photos)
+                FIELDS.filter { c.text(it.key).isNotBlank() }.forEach { pages.text("${it.label}: ${c.text(it.key)}") }
+            }
+        } else {
+            pages.grid(coins, numbered)
+            if (numbered) {
+                pages.next()
+                pages.text("Coin names", 18f, true)
+                coins.forEachIndexed { i, c -> pages.text("${i + 1}. ${c.text("name").ifBlank { "Unnamed coin" }}") }
+            }
         }
         pages.finish()
         context.contentResolver.openOutputStream(uri, "wt")!!.use { doc.writeTo(it) }
@@ -120,6 +158,8 @@ fun ExportDialog(coins: List<Coin>, onClose: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var letter by remember { mutableStateOf(false) }
+    var details by remember { mutableStateOf(true) }
+    var numbered by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     fun run(action: () -> Unit) {
@@ -132,7 +172,7 @@ fun ExportDialog(coins: List<Coin>, onClose: () -> Unit) {
         }
     }
     val pdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
-        if (uri != null) run { exportPdf(context, uri, coins, letter) }
+        if (uri != null) run { exportPdf(context, uri, coins, letter, details, numbered) }
     }
     val csv = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         if (uri != null) run { exportCsv(context, uri, coins) }
@@ -142,7 +182,16 @@ fun ExportDialog(coins: List<Coin>, onClose: () -> Unit) {
     }
     AlertDialog(onDismissRequest = { if (!busy) onClose() }, title = { Text("Export ${coins.size} coins") },
         text = {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                Text("PDF contents")
+                Segmented("Names", "Details", details) { details = it }
+                if (!details) {
+                    Text("Under each coin")
+                    Segmented("Name", "Number", numbered) { numbered = it }
+                    if (numbered) Text("The last page lists every number with its name.")
+                }
                 Text("PDF page size")
                 Segmented("A4", "Letter", letter) { letter = it }
                 TextButton(enabled = !busy, onClick = { pdf.launch("coins.pdf") }) { Text("Save as PDF") }

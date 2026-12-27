@@ -1,5 +1,6 @@
 package io.github.perso110.coins
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.ui.graphics.graphicsLayer
@@ -57,6 +58,19 @@ fun Details(coin: Coin, onChange: (Coin) -> Unit, onBin: (Coin) -> Unit, onPurge
     var menu by remember { mutableStateOf(false) }
     var viewing by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(editing) { onEditing(editing) }
+    var download by rememberSaveable { mutableStateOf("") }
+    val savePng = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->
+        if (uri != null && download.isNotEmpty()) scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openOutputStream(uri, "wt")!!.use { out ->
+                        File(download).inputStream().use { it.copyTo(out) }
+                    }
+                }.isSuccess
+            }
+            Toast.makeText(context, if (ok) "PNG saved" else "Could not save the PNG", Toast.LENGTH_SHORT).show()
+        }
+    }
     val view = if (editing) draft else coin
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -100,6 +114,13 @@ fun Details(coin: Coin, onChange: (Coin) -> Unit, onBin: (Coin) -> Unit, onPurge
             Box {
                 TextButton(onClick = { menu = true }) { Text("⋮", style = MaterialTheme.typography.headlineMedium) }
                 DropdownMenu(menu, onDismissRequest = { menu = false }) {
+                    listOf("front" to coin.frontCrop, "back" to coin.backCrop).forEach { (side, path) ->
+                        DropdownMenuItem({ Text("Download $side PNG") }, {
+                            menu = false
+                            download = path
+                            savePng.launch("coin-$side-${coin.id.take(8)}.png")
+                        })
+                    }
                     if (coin.deletedAt == 0L) DropdownMenuItem({ Text("Delete") }, { menu = false; onBin(coin) })
                     else {
                         DropdownMenuItem({ Text("Restore") },

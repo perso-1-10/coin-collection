@@ -22,7 +22,10 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
 
 /** Two-choice selector with a rectangle that slides to the chosen side. */
 @Composable
@@ -54,8 +57,8 @@ fun AddButton(onTap: () -> Unit, onHold: () -> Unit) {
     val haptics = LocalHapticFeedback.current
     val tap by rememberUpdatedState(onTap)
     val hold by rememberUpdatedState(onHold)
-    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.pressScale().size(width = 56.dp, height = 40.dp)
+    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.pressScale().size(48.dp)
             .semantics {
                 onClick("Add coin") { tap(); true }
                 onLongClick("Choose camera or import") { hold(); true }
@@ -75,6 +78,12 @@ fun AddButton(onTap: () -> Unit, onHold: () -> Unit) {
                     } else if (released) tap()
                 }
             }) {
-        Box(contentAlignment = Alignment.Center) { Text("+", fontSize = 26.sp) }
+        // Drawn rather than typed, so the plus is exactly centred.
+        val ink = MaterialTheme.colorScheme.onPrimary
+        Canvas(Modifier.fillMaxSize().padding(14.dp)) {
+            val width = 2.5.dp.toPx()
+            drawLine(ink, Offset(0f, center.y), Offset(size.width, center.y), width, StrokeCap.Round)
+            drawLine(ink, Offset(center.x, 0f), Offset(center.x, size.height), width, StrokeCap.Round)
+        }
     }
 }
