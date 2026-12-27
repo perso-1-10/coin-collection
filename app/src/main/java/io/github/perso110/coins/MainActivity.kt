@@ -39,11 +39,14 @@ class MainActivity : ComponentActivity() {
         setContent {
             val prefs = remember { getSharedPreferences("settings", Context.MODE_PRIVATE) }
             var theme by remember { mutableStateOf(prefs.getString("theme", "system")!!) }
+            var accent by remember { mutableStateOf(prefs.getString("accent", "Gold")!!) }
             val dark = if (theme == "system") isSystemInDarkTheme() else theme == "dark"
-            CoinTheme(dark) {
+            CoinTheme(dark, accent) {
                 Surface(Modifier.fillMaxSize()) {
                     Box(Modifier.safeDrawingPadding()) {
-                        App(theme) { theme = it; prefs.edit().putString("theme", it).apply() }
+                        App(theme, accent,
+                            onTheme = { theme = it; prefs.edit().putString("theme", it).apply() },
+                            onAccent = { accent = it; prefs.edit().putString("accent", it).apply() })
                     }
                 }
             }
@@ -53,7 +56,7 @@ class MainActivity : ComponentActivity() {
 
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-private fun App(theme: String, onTheme: (String) -> Unit) {
+private fun App(theme: String, accent: String, onTheme: (String) -> Unit, onAccent: (String) -> Unit) {
     val context = LocalContext.current
     val dao = remember { Db.get(context).coins() }
     val coins by remember { dao.all() }.collectAsState(emptyList())
@@ -110,7 +113,7 @@ private fun App(theme: String, onTheme: (String) -> Unit) {
                                 save = { list -> scope.launch { list.forEach { dao.save(it) } } },
                                 open = ::open,
                                 compare = { ids = ArrayList(it); screen = "compare" })
-                            "settings" -> Settings(coins, dao, theme, onTheme, ::open)
+                            "settings" -> Settings(coins, dao, theme, onTheme, accent, onAccent, ::open)
                             else -> Dashboard(coins, add = { add(null) }, collection = { tab = "collection" },
                                 open = ::open)
                         }

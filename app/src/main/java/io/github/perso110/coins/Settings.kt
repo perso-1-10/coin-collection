@@ -3,7 +3,14 @@ package io.github.perso110.coins
 import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -19,6 +26,7 @@ import java.io.File
 
 @Composable
 fun Settings(all: List<Coin>, dao: CoinDao, theme: String, onTheme: (String) -> Unit,
+             accent: String, onAccent: (String) -> Unit,
              open: (String, List<String>) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -62,6 +70,18 @@ fun Settings(all: List<Coin>, dao: CoinDao, theme: String, onTheme: (String) -> 
         Row {
             listOf("system", "light", "dark").forEach {
                 FilterChip(theme == it, { onTheme(it) }, { Text(it) }, Modifier.padding(end = 8.dp))
+            }
+        }
+        Text("Colour")
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+            ACCENTS.forEach { option ->
+                Box(Modifier.size(44.dp).pressScale().clip(CircleShape)
+                    .background(if (dark) option.dark else option.light)
+                    .clickable(onClickLabel = "Use ${option.name}") { onAccent(option.name) }
+                    .semantics { contentDescription = option.name }, Alignment.Center) {
+                    if (accent == option.name) Text("✓", color = MaterialTheme.colorScheme.onPrimary)
+                }
             }
         }
         Text("Normal tap on Add opens")
