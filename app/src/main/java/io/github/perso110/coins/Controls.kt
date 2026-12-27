@@ -54,8 +54,8 @@ fun AddButton(onTap: () -> Unit, onHold: () -> Unit) {
     val haptics = LocalHapticFeedback.current
     val tap by rememberUpdatedState(onTap)
     val hold by rememberUpdatedState(onHold)
-    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.primary, shadowElevation = 6.dp,
-        modifier = Modifier.size(64.dp)
+    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.pressScale().size(width = 56.dp, height = 40.dp)
             .semantics {
                 onClick("Add coin") { tap(); true }
                 onLongClick("Choose camera or import") { hold(); true }
@@ -75,6 +75,6 @@ fun AddButton(onTap: () -> Unit, onHold: () -> Unit) {
                     } else if (released) tap()
                 }
             }) {
-        Box(contentAlignment = Alignment.Center) { Text("+", fontSize = 32.sp) }
+        Box(contentAlignment = Alignment.Center) { Text("+", fontSize = 26.sp) }
     }
 }

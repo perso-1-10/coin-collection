@@ -12,10 +12,22 @@ android {
         applicationId = "io.github.perso110.coins"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 4
+        versionName = "0.4.0"
+    }
+    // The key and password come from the environment and are never committed.
+    val keyFile = System.getenv("SIGNING_KEY_FILE")
+    val keyPassword = System.getenv("SIGNING_PASSWORD")
+    if (keyFile != null) signingConfigs {
+        create("release") {
+            storeFile = file(keyFile)
+            storePassword = keyPassword
+            keyAlias = "coin"
+            this.keyPassword = keyPassword
+        }
     }
     buildTypes {
+        release { if (keyFile != null) signingConfig = signingConfigs.getByName("release") }
         // Test builds install separately, so they can never clash with the signed release.
         debug { applicationIdSuffix = ".test"; versionNameSuffix = "-test" }
     }

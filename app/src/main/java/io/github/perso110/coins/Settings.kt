@@ -53,7 +53,7 @@ fun Settings(all: List<Coin>, dao: CoinDao, theme: String, onTheme: (String) -> 
     }
     @Composable
     fun row(title: String, action: () -> Unit) =
-        Card(Modifier.fillMaxWidth().clickable(onClick = action)) { Text(title, Modifier.padding(16.dp)) }
+        Card(Modifier.fillMaxWidth().pressScale().clickable(onClick = action)) { Text(title, Modifier.padding(16.dp)) }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {

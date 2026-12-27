@@ -23,7 +23,7 @@ private fun Stat(label: String, count: Int, modifier: Modifier) {
     var target by remember { mutableIntStateOf(0) }
     LaunchedEffect(count) { target = count }
     val shown by animateIntAsState(target, tween(600), label = label)
-    Card(modifier) {
+    Card(modifier.pressScale()) {
         Column(Modifier.padding(16.dp)) {
             Text("$shown", style = MaterialTheme.typography.headlineMedium)
             Text(label)
@@ -43,11 +43,11 @@ fun Dashboard(all: List<Coin>, add: () -> Unit, collection: () -> Unit, open: (S
         if (coins.isNotEmpty() && System.currentTimeMillis() - lastBackup > 14L * 86_400_000)
             Card { Text("Back up your collection from Settings.", Modifier.padding(16.dp).fillMaxWidth()) }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Stat("Coins", coins.size, Modifier.weight(1f))
-            Stat("Countries", countries.size, Modifier.weight(1f))
-            Stat("Favourites", coins.count { it.favorite }, Modifier.weight(1f))
+            Stat("Coins", coins.size, Modifier.weight(1f).enter(0))
+            Stat("Countries", countries.size, Modifier.weight(1f).enter(1))
+            Stat("Favourites", coins.count { it.favorite }, Modifier.weight(1f).enter(2))
         }
-        Card(Modifier.fillMaxWidth()) {
+        Card(Modifier.fillMaxWidth().enter(3)) {
             Column(Modifier.padding(16.dp)) {
                 Text("Estimated value", style = MaterialTheme.typography.titleMedium)
                 val values = totals(coins.map { it.text("value") to (it.text("quantity").toIntOrNull() ?: 1) })

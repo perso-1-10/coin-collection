@@ -132,20 +132,20 @@ fun Collection(all: List<Coin>, grid: LazyGridState, save: (List<Coin>) -> Unit,
                     val title = (if (coin.favorite) "★ " else "") + coin.text("name").ifBlank { "Unnamed coin" }
                     fun toggle() { selected = if (coin.id in selected) selected - coin.id else selected + coin.id }
                     Card(
-                        modifier = Modifier.combinedClickable(
+                        modifier = Modifier.animateItem().pressScale().combinedClickable(
                             onClick = { if (selected.isEmpty()) open(coin.id, shown.map { it.id }) else toggle() },
                             onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); toggle() }),
                         colors = if (coin.id in selected) CardDefaults.cardColors(
                             containerColor = MaterialTheme.colorScheme.primaryContainer) else CardDefaults.cardColors()) {
                         if (list) Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            AsyncImage(image, title, Modifier.size(64.dp))
+                            AsyncImage(image, title, Modifier.sharedCoin(coin.id).size(64.dp))
                             Column(Modifier.padding(start = 12.dp)) {
                                 Text(title, maxLines = 1)
                                 Text(listOf("denomination", "year", "value").map { coin.text(it) }
                                     .filter { it.isNotBlank() }.joinToString(" · "), maxLines = 1)
                             }
                         } else {
-                            AsyncImage(image, title, Modifier.fillMaxWidth().aspectRatio(1f).padding(8.dp))
+                            AsyncImage(image, title, Modifier.sharedCoin(coin.id).fillMaxWidth().aspectRatio(1f).padding(8.dp))
                             Text(title, Modifier.padding(12.dp), maxLines = 1)
                         }
                     }

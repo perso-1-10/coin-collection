@@ -4,6 +4,10 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -30,11 +34,12 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        coil.Coil.setImageLoader(coil.ImageLoader.Builder(this).crossfade(true).build())
         setContent {
             val prefs = remember { getSharedPreferences("settings", Context.MODE_PRIVATE) }
             var theme by remember { mutableStateOf(prefs.getString("theme", "system")!!) }
             val dark = if (theme == "system") isSystemInDarkTheme() else theme == "dark"
-            MaterialTheme(if (dark) darkColorScheme() else lightColorScheme()) {
+            CoinTheme(dark) {
                 Surface(Modifier.fillMaxSize()) {
                     Box(Modifier.safeDrawingPadding()) {
                         App(theme) { theme = it; prefs.edit().putString("theme", it).apply() }
@@ -45,6 +50,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 private fun App(theme: String, onTheme: (String) -> Unit) {
     val context = LocalContext.current
@@ -69,7 +75,11 @@ private fun App(theme: String, onTheme: (String) -> Unit) {
     }
     fun open(id: String, list: List<String>) { ids = ArrayList(list); screen = id }
 
-    AnimatedContent(screen, label = "screen") { current ->
+    SharedTransitionLayout {
+    AnimatedContent(screen, label = "screen",
+        transitionSpec = { slide(forward = targetState != "tabs") }) { current ->
+        CompositionLocalProvider(LocalShared provides this@SharedTransitionLayout,
+            LocalScreen provides this@AnimatedContent) {
         when (current) {
             "tabs" -> Scaffold(contentWindowInsets = WindowInsets(0), bottomBar = {
                 NavigationBar(windowInsets = WindowInsets(0)) {
@@ -78,7 +88,8 @@ private fun App(theme: String, onTheme: (String) -> Unit) {
                         NavigationBarItem(tab == key, { tab = key }, { Text(icon, fontSize = 22.sp) },
                             label = { Text(label) })
                     item("home", "⌂", "Home")
-                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally) {
                         AddButton(onTap = { add(null) }, onHold = { choose = true })
                         Text("Add", style = MaterialTheme.typography.labelMedium)
                     }
@@ -87,8 +98,12 @@ private fun App(theme: String, onTheme: (String) -> Unit) {
                 }
             }) { padding ->
                 Box(Modifier.padding(padding)) {
-                    saved.SaveableStateProvider(tab) {
-                        when (tab) {
+                    AnimatedContent(tab, label = "tab", transitionSpec = {
+                        val order = listOf("home", "collection", "settings")
+                        slide(order.indexOf(targetState) > order.indexOf(initialState))
+                    }) { shownTab ->
+                    saved.SaveableStateProvider(shownTab) {
+                        when (shownTab) {
                             "collection" -> Collection(coins, grid,
                                 save = { list -> scope.launch { list.forEach { dao.save(it) } } },
                                 open = ::open,
@@ -97,6 +112,7 @@ private fun App(theme: String, onTheme: (String) -> Unit) {
                             else -> Dashboard(coins, add = { add(null) }, collection = { tab = "collection" },
                                 open = ::open)
                         }
+                    }
                     }
                 }
             }
@@ -131,6 +147,8 @@ private fun App(theme: String, onTheme: (String) -> Unit) {
                 }
             }
         }
+    }
+    }
     }
     if (choose) AlertDialog(onDismissRequest = { choose = false }, title = { Text("Add coin") },
         text = { Text("Your choice is remembered for a normal tap.") },

@@ -1,6 +1,9 @@
 package io.github.perso110.coins
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlin.coroutines.cancellation.CancellationException
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -22,13 +25,15 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 @Composable
-fun Sides(front: String, back: String, mainIsBack: Boolean, onMain: (Boolean) -> Unit) {
+fun Sides(front: String, back: String, mainIsBack: Boolean, sharedId: String? = null, onMain: (Boolean) -> Unit) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             listOf(false to front, true to back).forEach { (isBack, path) ->
                 val label = if (isBack) "Back" else "Front"
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                    AsyncImage(File(path), label, Modifier.fillMaxWidth().aspectRatio(1f))
+                    AsyncImage(File(path), label,
+                        (if (sharedId != null && isBack == mainIsBack) Modifier.sharedCoin(sharedId) else Modifier)
+                            .fillMaxWidth().aspectRatio(1f))
                     Text(label)
                     if (isBack == mainIsBack) Badge(containerColor = MaterialTheme.colorScheme.primary) { Text("Main") }
                 }
@@ -64,9 +69,23 @@ fun Details(coin: Coin, onChange: (Coin) -> Unit, onBin: (Coin) -> Unit, onPurge
             }
         }
     }
-    BackHandler { if (editing) editing = false else onBack() }
+    BackHandler(editing) { editing = false }
+    // The page shrinks with the back gesture and springs back if it is cancelled.
+    var backProgress by remember { mutableFloatStateOf(0f) }
+    PredictiveBackHandler(!editing) { events ->
+        try {
+            events.collect { backProgress = it.progress }
+            onBack()
+        } catch (cancelled: CancellationException) {
+            backProgress = 0f
+            throw cancelled
+        }
+    }
 
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().graphicsLayer {
+        val scale = 1f - backProgress * 0.08f
+        scaleX = scale; scaleY = scale
+    }) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
@@ -96,7 +115,7 @@ fun Details(coin: Coin, onChange: (Coin) -> Unit, onBin: (Coin) -> Unit, onPurge
             .filter { it.second.isNotEmpty() }
         OutlinedButton(onClick = { viewing = 0 }) { Text("Full screen and zoom") }
         viewing?.let { Viewer(photos, it) { viewing = null } }
-        Sides(view.frontCrop, view.backCrop, view.mainIsBack) { back ->
+        Sides(view.frontCrop, view.backCrop, view.mainIsBack, coin.id) { back ->
             draft = draft.copy(mainIsBack = back)
             onChange(coin.copy(mainIsBack = back))
         }
@@ -130,7 +149,7 @@ fun Details(coin: Coin, onChange: (Coin) -> Unit, onBin: (Coin) -> Unit, onPurge
     FloatingActionButton(onClick = {
         if (editing) onChange(draft) else draft = coin
         editing = !editing
-    }, modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp)) {
+    }, modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp).pressScale()) {
         Text(if (editing) "✓" else "✎", style = MaterialTheme.typography.headlineMedium)
     }
     }
