@@ -12,8 +12,8 @@ android {
         applicationId = "io.github.perso110.coins"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "0.7.0"
+        versionCode = 8
+        versionName = "0.8.0"
     }
     // The key and password come from the environment and are never committed.
     val keyFile = System.getenv("SIGNING_KEY_FILE")
