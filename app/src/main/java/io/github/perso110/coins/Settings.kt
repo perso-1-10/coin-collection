@@ -73,6 +73,27 @@ fun Settings(all: List<Coin>, dao: CoinDao, theme: String, onTheme: (String) -> 
         row("Import backup or PDF") { import.launch(arrayOf("*/*")) }
         row("Export PDF, CSV or JSON") { exporting = true }
         Text("Photo storage used: $storage")
+        row("Remove unused photos") {
+            scope.launch {
+                message = withContext(Dispatchers.IO) {
+                    runCatching {
+                        // Keep everything a coin or the unfinished draft still points to.
+                        val draft = context.getSharedPreferences("draft", Context.MODE_PRIVATE).all.values
+                            .filterIsInstance<String>()
+                        val used = (dao.snapshot().flatMap { it.imagePaths() } + draft)
+                            .map { File(it).name }.toSet()
+                        val unused = File(context.filesDir, "images").listFiles().orEmpty()
+                            .filter { it.name !in used }
+                        val size = unused.sumOf { it.length() }
+                        unused.forEach { it.delete() }
+                        "Removed %d files (%.1f MB).".format(unused.size, size / 1_048_576.0)
+                    }.getOrDefault("Could not clean up. Nothing important was changed.")
+                }
+                storage = withContext(Dispatchers.IO) {
+                    "%.1f MB".format((File(context.filesDir, "images").listFiles()?.sumOf { it.length() } ?: 0) / 1_048_576.0)
+                }
+            }
+        }
         val bin = all.filter { it.deletedAt != 0L }
         Text("Recycle bin (${bin.size})", style = MaterialTheme.typography.titleMedium)
         bin.forEach { coin -> row(coin.text("name").ifBlank { "Unnamed coin" }) { open(coin.id, listOf(coin.id)) } }
@@ -88,7 +109,8 @@ fun Settings(all: List<Coin>, dao: CoinDao, theme: String, onTheme: (String) -> 
         val fresh = backup.coins.filter { it.id !in ids }
         AlertDialog(onDismissRequest = { backup.discard(); incoming = null }, title = { Text("Import backup?") },
             text = { Text("${backup.coins.size} coins found. ${fresh.size} will be added; " +
-                "${backup.coins.size - fresh.size} already exist and will be left unchanged.") },
+                "${backup.coins.size - fresh.size} already exist and will be left unchanged. " +
+                "Replace instead overwrites matching coins and moves all others to the recycle bin.") },
             confirmButton = { TextButton(onClick = {
                 incoming = null
                 scope.launch {
@@ -98,6 +120,25 @@ fun Settings(all: List<Coin>, dao: CoinDao, theme: String, onTheme: (String) -> 
                     }
                 }
             }) { Text("Import") } },
-            dismissButton = { TextButton(onClick = { backup.discard(); incoming = null }) { Text("Cancel") } })
+            dismissButton = { Row {
+                TextButton(onClick = { backup.discard(); incoming = null }) { Text("Cancel") }
+                TextButton(onClick = {
+                    incoming = null
+                    scope.launch {
+                        message = withContext(Dispatchers.IO) {
+                            runCatching {
+                                backup.installImages(context)
+                                val kept = backup.coins.map { it.id }.toSet()
+                                val now = System.currentTimeMillis()
+                                dao.snapshot().filter { it.id !in kept && it.deletedAt == 0L }
+                                    .forEach { dao.save(it.copy(deletedAt = now)) }
+                                backup.coins.forEach { dao.save(it) }
+                                backup.discard()
+                            }.fold({ "Collection replaced. Other coins are in the recycle bin." },
+                                { "Import failed. Please try again." })
+                        }
+                    }
+                }) { Text("Replace") }
+            } })
     }
 }

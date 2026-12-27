@@ -89,7 +89,8 @@ private fun App(theme: String, onTheme: (String) -> Unit) {
                         NavigationBarItem(tab == key, { tab = key }, { Text(icon, fontSize = 22.sp) },
                             label = { Text(label) })
                     item("home", "⌂", "Home")
-                    Column(Modifier.weight(1f).height(80.dp), verticalArrangement = Arrangement.Center,
+                    Column(Modifier.weight(1f).height(80.dp).padding(top = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                         horizontalAlignment = Alignment.CenterHorizontally) {
                         AddButton(onTap = { add(null) }, onHold = { choose = true })
                         Text("Add", style = MaterialTheme.typography.labelMedium)

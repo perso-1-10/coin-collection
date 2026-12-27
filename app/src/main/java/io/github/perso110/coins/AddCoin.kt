@@ -67,6 +67,17 @@ fun AddCoin(source: String, onSave: (Coin, Boolean) -> Unit, onClose: () -> Unit
 
     BackHandler { onClose() } // Keeps the draft.
 
+    var askDraft by rememberSaveable { mutableStateOf(frontCrop != null || backCrop != null) }
+    if (askDraft) AlertDialog(onDismissRequest = { askDraft = false },
+        title = { Text("Unfinished coin") },
+        text = { Text("Continue where you left off, or start again with the front?") },
+        confirmButton = { TextButton(onClick = { askDraft = false }) { Text("Continue") } },
+        dismissButton = { TextButton(onClick = {
+            clear(true)
+            frontOriginal = null; frontCrop = null; backOriginal = null; backCrop = null
+            mainIsBack = false; retake = null; askDraft = false
+        }) { Text("Start new") } })
+
     val side = retake ?: when {
         frontCrop == null -> "front"
         backCrop == null -> "back"
@@ -106,10 +117,6 @@ fun AddCoin(source: String, onSave: (Coin, Boolean) -> Unit, onClose: () -> Unit
                         horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("Review", style = MaterialTheme.typography.headlineSmall)
                         Sides(front, back, mainIsBack) { mainIsBack = it }
-                        Row {
-                            TextButton(onClick = { retake = "front" }) { Text("Retake front") }
-                            TextButton(onClick = { retake = "back" }) { Text("Retake back") }
-                        }
                         var saving by remember { mutableStateOf(false) }
                         Button(enabled = !saving, modifier = Modifier.fillMaxWidth(), onClick = {
                             saving = true // Blocks duplicate saves.
@@ -127,6 +134,10 @@ fun AddCoin(source: String, onSave: (Coin, Boolean) -> Unit, onClose: () -> Unit
                             frontOriginal = null; frontCrop = null; backOriginal = null; backCrop = null
                             mainIsBack = false
                         }) { Text("Save and add next coin") }
+                        Row {
+                            TextButton(onClick = { retake = "front" }) { Text("Retake front") }
+                            TextButton(onClick = { retake = "back" }) { Text("Retake back") }
+                        }
                     }
                 }
             }
@@ -241,6 +252,7 @@ private fun Cropper(path: String, onNext: (String) -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     var saveFailed by remember { mutableStateOf(false) }
+    var notFound by remember { mutableStateOf(false) }
     val paint = remember { Paint(Paint.FILTER_BITMAP_FLAG) }
     // A smaller copy keeps gestures smooth. The full photo is only loaded when saving.
     LaunchedEffect(path) {
@@ -268,18 +280,6 @@ private fun Cropper(path: String, onNext: (String) -> Unit) {
         }
         drawCircle(Color.White, radius = size.width * CIRCLE / 2, style = Stroke(2.dp.toPx()))
     }
-    // The size slider is logarithmic, so small and large sizes are equally easy to set.
-    Text("Size ${(zoom * 100).roundToInt()}%")
-    Slider(value = ln(zoom), onValueChange = { zoom = exp(it) }, valueRange = ln(0.5f)..ln(10f),
-        enabled = !busy)
-    Text("Fine rotation %.1f°".format(fine))
-    Slider(value = fine, onValueChange = { fine = it }, valueRange = -15f..15f, enabled = !busy)
-    Row {
-        TextButton(enabled = !busy, onClick = { angle += 90f }) { Text("Turn 90°") }
-        TextButton(enabled = !busy, onClick = { zoom = 1f; angle = 0f; fine = 0f; panX = 0f; panY = 0f }) {
-            Text("Reset")
-        }
-    }
     if (saveFailed) Text("Could not save the photo. Please try again.", color = MaterialTheme.colorScheme.error)
     Button(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
         busy = true
@@ -296,5 +296,31 @@ private fun Cropper(path: String, onNext: (String) -> Unit) {
             CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
             Text("  Saving photo")
         } else Text("Next")
+    }
+    OutlinedButton(enabled = !busy, onClick = {
+        scope.launch {
+            val circle = withContext(Dispatchers.Default) { findCoin(image) }
+            if (circle == null) notFound = true else {
+                notFound = false
+                angle = 0f; fine = 0f
+                val side = minOf(image.width, image.height)
+                zoom = (CIRCLE * side / (2f * circle.radius)).coerceIn(0.5f, 10f)
+                panX = -(circle.x - image.width / 2f) * zoom / side
+                panY = -(circle.y - image.height / 2f) * zoom / side
+            }
+        }
+    }) { Text("Auto-fit coin") }
+    if (notFound) Text("No clear coin edge found. Please adjust by hand.")
+    // The size slider is logarithmic, so small and large sizes are equally easy to set.
+    Text("Size ${(zoom * 100).roundToInt()}%")
+    Slider(value = ln(zoom), onValueChange = { zoom = exp(it) }, valueRange = ln(0.5f)..ln(10f),
+        enabled = !busy)
+    Text("Fine rotation %.1f°".format(fine))
+    Slider(value = fine, onValueChange = { fine = it }, valueRange = -15f..15f, enabled = !busy)
+    Row {
+        TextButton(enabled = !busy, onClick = { angle += 90f }) { Text("Turn 90°") }
+        TextButton(enabled = !busy, onClick = { zoom = 1f; angle = 0f; fine = 0f; panX = 0f; panY = 0f }) {
+            Text("Reset")
+        }
     }
 }

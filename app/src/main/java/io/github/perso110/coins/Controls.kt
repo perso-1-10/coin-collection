@@ -23,7 +23,6 @@ import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 
@@ -57,8 +56,8 @@ fun AddButton(onTap: () -> Unit, onHold: () -> Unit) {
     val haptics = LocalHapticFeedback.current
     val tap by rememberUpdatedState(onTap)
     val hold by rememberUpdatedState(onHold)
-    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.pressScale().size(48.dp)
+    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.pressScale().size(width = 64.dp, height = 32.dp)
             .semantics {
                 onClick("Add coin") { tap(); true }
                 onLongClick("Choose camera or import") { hold(); true }
@@ -80,7 +79,7 @@ fun AddButton(onTap: () -> Unit, onHold: () -> Unit) {
             }) {
         // Drawn rather than typed, so the plus is exactly centred.
         val ink = MaterialTheme.colorScheme.onPrimary
-        Canvas(Modifier.fillMaxSize().padding(14.dp)) {
+        Canvas(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 8.dp)) {
             val width = 2.5.dp.toPx()
             drawLine(ink, Offset(0f, center.y), Offset(size.width, center.y), width, StrokeCap.Round)
             drawLine(ink, Offset(center.x, 0f), Offset(center.x, size.height), width, StrokeCap.Round)
